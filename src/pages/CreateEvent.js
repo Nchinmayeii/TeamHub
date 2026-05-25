@@ -6,8 +6,9 @@ const CreateEvent = () => {
   const navigate = useNavigate();
   
   useEffect(() => {
-        window.scrollTo(0, 0);
-      }, []);
+    window.scrollTo(0, 0);
+  }, []);
+  
   const [formData, setFormData] = useState({
     // Event Information
     eventName: '',
@@ -25,12 +26,12 @@ const CreateEvent = () => {
     minTeamSize: 1,
     maxTeamSize: 1,
     eligibility: '',
-    registrationFee: 0,
+    registrationFee: 99,
     maxParticipants: '',
     
     // Event Logistics
     venue: '',
-    mode: 'offline', // online, offline, hybrid
+    mode: 'offline',
     platform: '',
     resources: '',
     contact: '',
@@ -44,12 +45,6 @@ const CreateEvent = () => {
       linkedin: '',
       instagram: ''
     },
-    
-    // Payment Integration
-    paymentRequired: false,
-    paymentGateway: 'razorpay',
-    merchantId: '',
-    secretKey: ''
   });
 
   const [errors, setErrors] = useState({});
@@ -101,6 +96,7 @@ const CreateEvent = () => {
     if (!formData.registrationEnd) newErrors.registrationEnd = 'Registration end date is required';
     if (!formData.eventStart) newErrors.eventStart = 'Event start date is required';
     if (!formData.eventEnd) newErrors.eventEnd = 'Event end date is required';
+    if (!formData.contact) newErrors.contact = 'Contact information is required';
     if (!formData.venue && formData.mode !== 'online') newErrors.venue = 'Venue is required for offline events';
     if (!formData.platform && formData.mode !== 'offline') newErrors.platform = 'Platform is required for online events';
     
@@ -116,59 +112,74 @@ const CreateEvent = () => {
     return Object.keys(newErrors).length === 0;
   };
 
- const handleSubmit = async (e) => {
-  e.preventDefault();
+  // Direct save to database - no payment
+  const handleSubmit = async (e) => {
+    e.preventDefault();
 
-  if (!validateForm()) return;
+    if (!validateForm()) return;
 
-  setIsSubmitting(true);
+    setIsSubmitting(true);
 
-  try {
-    // Transform frontend formData → backend format
-    const formattedData = {
-      title: formData.eventName,
-      description: formData.description,
-      dates: {
-        registrationStarts: formData.registrationStart,
-        registrationEnds: formData.registrationEnd,
-        eventStart: formData.eventStart,
-        eventEnd: formData.eventEnd,
-      },
-      location: formData.mode === "offline" ? formData.venue : formData.platform,
-      category: formData.category,
-      tags: formData.tags,
-      participantRules: {
-        minTeamSize: formData.minTeamSize,
-        maxTeamSize: formData.maxTeamSize,
-        maxParticipants: formData.maxParticipants || null,
-        registrationFee: formData.registrationFee,
-        eligibilityCriteria: formData.eligibility,
-      },
-      eventLogistics: {
-        eventMode: formData.mode,
-        venueDetails: formData.venue,
-        contactInformation: formData.contact,
-      },
-      prizesAndRewards: {
-        prizes: "₹50,000 cash prize", // ⚡ later make dynamic field in form if needed
-        certificates: true, // ⚡ later add checkbox in form if needed
-      },
-    };
+    try {
+      // Prepare event data for backend
+      const eventData = {
+        title: formData.eventName,
+        description: formData.description,
+        dates: {
+          registrationStarts: formData.registrationStart,
+          registrationEnds: formData.registrationEnd,
+          eventStart: formData.eventStart,
+          eventEnd: formData.eventEnd,
+        },
+        location: formData.mode === "offline" ? formData.venue : formData.platform,
+        category: formData.category,
+        tags: formData.tags,
+        participantRules: {
+          minTeamSize: parseInt(formData.minTeamSize),
+          maxTeamSize: parseInt(formData.maxTeamSize),
+          maxParticipants: formData.maxParticipants ? parseInt(formData.maxParticipants) : null,
+          registrationFee: parseFloat(formData.registrationFee),
+          eligibilityCriteria: formData.eligibility,
+        },
+        eventLogistics: {
+          eventMode: formData.mode,
+          venueDetails: formData.venue,
+          contactInformation: formData.contact,  // ← Fixed: contact → contactInformation
+          platform: formData.platform,
+          resourcesAndRequirements: formData.resources,
+        },
+      };
 
-    // Save structured data for payment page
-    sessionStorage.setItem("eventFormData", JSON.stringify(formattedData));
+      console.log("📤 Saving event to database...", eventData);
 
-    // Redirect to payment page with structured data
-    navigate("/payment", { state: { eventData: formattedData } });
+      // Direct API call to save event
+      const response = await fetch("http://localhost:5000/api/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(eventData)
+      });
 
-  } catch (error) {
-    console.error("Error preparing event:", error);
-    alert("Error preparing event. Please try again.");
-  } finally {
-    setIsSubmitting(false);
-  }
-};
+      console.log("📡 Response status:", response.status);
 
+      if (response.ok) {
+        const result = await response.json();
+        console.log("✅ Event saved to database!", result);
+        alert("Event created successfully!");
+        navigate("/events");
+      } else {
+        const error = await response.json();
+        console.error("❌ Failed to save:", error);
+        alert("Failed to create event: " + (error.message || "Server error"));
+      }
+
+    } catch (error) {
+      console.error("❌ Error:", error);
+      alert("Something went wrong. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <div className="create-event-container">
@@ -438,18 +449,19 @@ const CreateEvent = () => {
           </div>
 
           <div className="form-group">
-            <label htmlFor="contact">Contact Information</label>
+            <label htmlFor="contact">Contact Information *</label>
             <input
               type="text"
               id="contact"
               name="contact"
               value={formData.contact}
               onChange={handleInputChange}
+              className={errors.contact ? 'error' : ''}
               placeholder="Contact email or phone"
             />
+            {errors.contact && <span className="error-message">{errors.contact}</span>}
           </div>
         </section>
-        
 
         <div className="form-actions">
           <button 
@@ -464,7 +476,7 @@ const CreateEvent = () => {
             className="btn-primary"
             disabled={isSubmitting}
           >
-            {isSubmitting ? 'Creating Event...' : 'Next'}
+            {isSubmitting ? 'Creating Event...' : 'Create Event'}
           </button>
         </div>
       </form>

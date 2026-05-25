@@ -1,153 +1,491 @@
-import React, { useState, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import PayPal from "../components/PayPal";
-import "./Payment.css";
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import './CreateEvent.css';
 
-const Payment = () => {
+const CreateEvent = () => {
   const navigate = useNavigate();
-  const location = useLocation();
-  const [eventData, setEventData] = useState(null);
-
+  
   useEffect(() => {
     window.scrollTo(0, 0);
-    const data =
-      location.state?.eventData ||
-      JSON.parse(sessionStorage.getItem("eventFormData") || "{}");
+  }, []);
+  
+  const [formData, setFormData] = useState({
+    // Event Information
+    eventName: '',
+    description: '',
+    category: '',
+    tags: [],
+    
+    // Timeline
+    registrationStart: '',
+    registrationEnd: '',
+    eventStart: '',
+    eventEnd: '',
+    
+    // Participation Rules
+    minTeamSize: 1,
+    maxTeamSize: 1,
+    eligibility: '',
+    registrationFee: 99,        // Changed to 99
+    maxParticipants: '',
+    
+    // Event Logistics
+    venue: '',
+    mode: 'offline',
+    platform: '',
+    resources: '',
+    contact: '',
+    
+    // Media & Branding
+    eventLogo: null,
+    bannerImage: null,
+    socialLinks: {
+      website: '',
+      twitter: '',
+      linkedin: '',
+      instagram: ''
+    },
+    
+    // Payment Integration (removed - not needed)
+    paymentRequired: false,
+    paymentGateway: 'razorpay',
+    merchantId: '',
+    secretKey: ''
+  });
 
-    if (!data || Object.keys(data).length === 0) {
-      navigate("/create-event");
-      return;
+  const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleInputChange = (e) => {
+    const { name, value, type, checked } = e.target;
+    
+    if (name.includes('.')) {
+      const [parent, child] = name.split('.');
+      setFormData(prev => ({
+        ...prev,
+        [parent]: {
+          ...prev[parent],
+          [child]: value
+        }
+      }));
+    } else {
+      setFormData(prev => ({
+        ...prev,
+        [name]: type === 'checkbox' ? checked : value
+      }));
+    }
+  };
+
+  const handleFileChange = (e) => {
+    const { name, files } = e.target;
+    setFormData(prev => ({
+      ...prev,
+      [name]: files[0]
+    }));
+  };
+
+  const handleTagsChange = (e) => {
+    const tags = e.target.value.split(',').map(tag => tag.trim()).filter(tag => tag);
+    setFormData(prev => ({
+      ...prev,
+      tags
+    }));
+  };
+
+  const validateForm = () => {
+    const newErrors = {};
+    
+    if (!formData.eventName.trim()) newErrors.eventName = 'Event name is required';
+    if (!formData.description.trim()) newErrors.description = 'Description is required';
+    if (!formData.category) newErrors.category = 'Category is required';
+    if (!formData.registrationStart) newErrors.registrationStart = 'Registration start date is required';
+    if (!formData.registrationEnd) newErrors.registrationEnd = 'Registration end date is required';
+    if (!formData.eventStart) newErrors.eventStart = 'Event start date is required';
+    if (!formData.eventEnd) newErrors.eventEnd = 'Event end date is required';
+    if (!formData.venue && formData.mode !== 'online') newErrors.venue = 'Venue is required for offline events';
+    if (!formData.platform && formData.mode !== 'offline') newErrors.platform = 'Platform is required for online events';
+    
+    if (new Date(formData.registrationEnd) <= new Date(formData.registrationStart)) {
+      newErrors.registrationEnd = 'Registration end must be after start date';
     }
     
-    // Debug: Log the eventData to see the structure
-    console.log("Event Data Structure:", data);
-    setEventData(data);
-  }, [location, navigate]);
+    if (new Date(formData.eventEnd) <= new Date(formData.eventStart)) {
+      newErrors.eventEnd = 'Event end must be after start date';
+    }
 
-  const handleCancel = () => {
-    sessionStorage.removeItem("eventFormData");
-    navigate("/events");
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
   };
 
-  const calculateTotal = () => {
-    const basePrice = 99;
-    const additionalFeatures = 0;
-    return basePrice + additionalFeatures;
-  };
+  // Modified: Save event directly to database (no payment)
+  const handleSubmit = async (e) => {
+    e.preventDefault();
 
-  const handlePaymentSuccess = async (order) => {
+    if (!validateForm()) return;
+
+    setIsSubmitting(true);
+
     try {
-      const saveResponse = await fetch("http://localhost:5000/api/events", {
+      // Prepare event data for backend
+      const eventData = {
+        title: formData.eventName,
+        description: formData.description,
+        dates: {
+          registrationStarts: formData.registrationStart,
+          registrationEnds: formData.registrationEnd,
+          eventStart: formData.eventStart,
+          eventEnd: formData.eventEnd,
+        },
+        location: formData.mode === "offline" ? formData.venue : formData.platform,
+        category: formData.category,
+        tags: formData.tags,
+        participantRules: {
+          minTeamSize: formData.minTeamSize,
+          maxTeamSize: formData.maxTeamSize,
+          maxParticipants: formData.maxParticipants || null,
+          registrationFee: formData.registrationFee,
+          eligibilityCriteria: formData.eligibility,
+        },
+        eventLogistics: {
+          eventMode: formData.mode,
+          venueDetails: formData.venue,
+          contactInformation: formData.contact,
+          platform: formData.platform,
+          resourcesAndRequirements: formData.resources,
+        },
+      };
+
+      console.log("📤 Sending event data:", eventData);
+
+      // Direct API call to backend (no payment)
+      const response = await fetch("http://localhost:5000/api/events", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
-          ...eventData,
-          payment: {
-            paymentGateway: "PayPal",
-            transactionStatus: "Success",
-          },
-        }),
+        body: JSON.stringify(eventData)
       });
-      console.log("Save Event Response:", saveResponse);
-      
-      if (saveResponse.ok) {
-        sessionStorage.removeItem("eventFormData");
-        navigate("/events", {
-          state: { message: "🎉 Event created successfully!", type: "success" },
-        });
+
+      console.log("📡 Response status:", response.status);
+
+      if (response.ok) {
+        const result = await response.json();
+        console.log("✅ Event created:", result);
+        alert("Event created successfully!");
+        navigate("/events");
       } else {
-        const err = await saveResponse.json();
-        alert("❌ Event creation failed after PayPal payment.\n" + err.message);
+        const error = await response.json();
+        console.error("❌ Failed to create event:", error);
+        alert("Failed to create event: " + (error.message || "Unknown error"));
       }
+
     } catch (error) {
-      console.error("Error saving event after PayPal:", error);
-      alert("❌ Something went wrong while creating the event.");
+      console.error("❌ Error creating event:", error);
+      alert("Something went wrong. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
-
-  // Helper function to format date safely
-  const formatDate = (dateString) => {
-    if (!dateString) return "Not specified";
-    try {
-      return new Date(dateString).toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric'
-      });
-    } catch (error) {
-      return "Invalid date";
-    }
-  };
-
-  if (!eventData) {
-    return <div className="loading">Loading...</div>;
-  }
 
   return (
-    <div className="payment-page">
-      <div className="payment-container">
-        <div className="payment-header">
-          <h1>Complete Your Payment</h1>
-          <p>Secure payment for event creation</p>
-        </div>
+    <div className="create-event-container">
+      <div className="create-event-header">
+        <h1>Create New Event</h1>
+        <p>Fill in the details below to create your event</p>
+      </div>
 
-        <div className="payment-content">
-          {/* Left Side: Order Summary */}
-          <div className="order-summary">
-            <h3>Order Summary</h3>
-            <div className="event-details">
-              <h4>{eventData.title || "Event Name"}</h4>
-              <p><strong>Category:</strong> {eventData.category || "Not specified"}</p>
-              <p><strong>Date:</strong> {formatDate(eventData.dates?.eventStart)}</p>
-              <p><strong>Mode:</strong> {eventData.eventLogistics?.eventMode || "Not specified"}</p>
-              <p><strong>Location:</strong> {eventData.location || "Not specified"}</p>
-              {eventData.participantRules?.maxParticipants && (
-                <p><strong>Max Participants:</strong> {eventData.participantRules.maxParticipants}</p>
-              )}
-              {eventData.participantRules?.registrationFee > 0 && (
-                <p><strong>Registration Fee:</strong> ₹{eventData.participantRules.registrationFee}</p>
-              )}
-            </div>
-
-            <div className="pricing">
-              <div className="price-row">
-                <span>Event Creation Fee</span>
-                <span>₹99</span>
-              </div>
-              <div className="price-row">
-                <span>Platform Fee</span>
-                <span>₹0</span>
-              </div>
-              <div className="price-row total">
-                <span>Total Amount</span>
-                <span>₹{calculateTotal()}</span>
-              </div>
-            </div>
+      <form onSubmit={handleSubmit} className="create-event-form">
+        {/* Event Information Section */}
+        <section className="form-section">
+          <h2>Event Information</h2>
+          
+          <div className="form-group">
+            <label htmlFor="eventName">Event Name *</label>
+            <input
+              type="text"
+              id="eventName"
+              name="eventName"
+              value={formData.eventName}
+              onChange={handleInputChange}
+              className={errors.eventName ? 'error' : ''}
+              placeholder="Enter event name"
+            />
+            {errors.eventName && <span className="error-message">{errors.eventName}</span>}
           </div>
 
-          {/* Right Side: PayPal Button */}
-          <div className="payment-form">
-            <h3>Pay Securely with PayPal</h3>
-            <div className="payment-actions">
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={handleCancel}
-              >
-                Cancel
-              </button>
+          <div className="form-group">
+            <label htmlFor="description">Description *</label>
+            <textarea
+              id="description"
+              name="description"
+              value={formData.description}
+              onChange={handleInputChange}
+              className={errors.description ? 'error' : ''}
+              placeholder="Describe your event"
+              rows="4"
+            />
+            {errors.description && <span className="error-message">{errors.description}</span>}
+          </div>
 
-              <PayPal
-                amount={calculateTotal()}
-                onSuccess={handlePaymentSuccess}
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="category">Category *</label>
+              <select
+                id="category"
+                name="category"
+                value={formData.category}
+                onChange={handleInputChange}
+                className={errors.category ? 'error' : ''}
+              >
+                <option value="">Select category</option>
+                <option value="hackathon">Hackathon</option>
+                <option value="competition">Competition</option>
+                <option value="workshop">Workshop</option>
+                <option value="conference">Conference</option>
+                <option value="meetup">Meetup</option>
+                <option value="webinar">Webinar</option>
+              </select>
+              {errors.category && <span className="error-message">{errors.category}</span>}
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="tags">Tags</label>
+              <input
+                type="text"
+                id="tags"
+                name="tags"
+                value={formData.tags.join(', ')}
+                onChange={handleTagsChange}
+                placeholder="Enter tags separated by commas"
               />
             </div>
           </div>
+        </section>
+
+        {/* Timeline Section */}
+        <section className="form-section">
+          <h2>Timeline</h2>
+          
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="registrationStart">Registration Start *</label>
+              <input
+                type="datetime-local"
+                id="registrationStart"
+                name="registrationStart"
+                value={formData.registrationStart}
+                onChange={handleInputChange}
+                className={errors.registrationStart ? 'error' : ''}
+              />
+              {errors.registrationStart && <span className="error-message">{errors.registrationStart}</span>}
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="registrationEnd">Registration End *</label>
+              <input
+                type="datetime-local"
+                id="registrationEnd"
+                name="registrationEnd"
+                value={formData.registrationEnd}
+                onChange={handleInputChange}
+                className={errors.registrationEnd ? 'error' : ''}
+              />
+              {errors.registrationEnd && <span className="error-message">{errors.registrationEnd}</span>}
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="eventStart">Event Start *</label>
+              <input
+                type="datetime-local"
+                id="eventStart"
+                name="eventStart"
+                value={formData.eventStart}
+                onChange={handleInputChange}
+                className={errors.eventStart ? 'error' : ''}
+              />
+              {errors.eventStart && <span className="error-message">{errors.eventStart}</span>}
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="eventEnd">Event End *</label>
+              <input
+                type="datetime-local"
+                id="eventEnd"
+                name="eventEnd"
+                value={formData.eventEnd}
+                onChange={handleInputChange}
+                className={errors.eventEnd ? 'error' : ''}
+              />
+              {errors.eventEnd && <span className="error-message">{errors.eventEnd}</span>}
+            </div>
+          </div>
+        </section>
+
+        {/* Participation Rules Section */}
+        <section className="form-section">
+          <h2>Participation Rules</h2>
+          
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="minTeamSize">Minimum Team Size</label>
+              <input
+                type="number"
+                id="minTeamSize"
+                name="minTeamSize"
+                value={formData.minTeamSize}
+                onChange={handleInputChange}
+                min="1"
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="maxTeamSize">Maximum Team Size</label>
+              <input
+                type="number"
+                id="maxTeamSize"
+                name="maxTeamSize"
+                value={formData.maxTeamSize}
+                onChange={handleInputChange}
+                min="1"
+              />
+            </div>
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label htmlFor="maxParticipants">Maximum Participants</label>
+              <input
+                type="number"
+                id="maxParticipants"
+                name="maxParticipants"
+                value={formData.maxParticipants}
+                onChange={handleInputChange}
+                placeholder="Leave empty for unlimited"
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="registrationFee">Registration Fee (₹)</label>
+              <input
+                type="number"
+                id="registrationFee"
+                name="registrationFee"
+                value={formData.registrationFee}
+                onChange={handleInputChange}
+                min="0"
+                placeholder="0 for free event"
+              />
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="eligibility">Eligibility Criteria</label>
+            <textarea
+              id="eligibility"
+              name="eligibility"
+              value={formData.eligibility}
+              onChange={handleInputChange}
+              placeholder="Describe eligibility requirements"
+              rows="3"
+            />
+          </div>
+        </section>
+
+        {/* Event Logistics Section */}
+        <section className="form-section">
+          <h2>Event Logistics</h2>
+          
+          <div className="form-group">
+            <label htmlFor="mode">Event Mode</label>
+            <select
+              id="mode"
+              name="mode"
+              value={formData.mode}
+              onChange={handleInputChange}
+            >
+              <option value="offline">Offline</option>
+              <option value="online">Online</option>
+              <option value="hybrid">Hybrid</option>
+            </select>
+          </div>
+
+          {(formData.mode === 'offline' || formData.mode === 'hybrid') && (
+            <div className="form-group">
+              <label htmlFor="venue">Venue *</label>
+              <input
+                type="text"
+                id="venue"
+                name="venue"
+                value={formData.venue}
+                onChange={handleInputChange}
+                className={errors.venue ? 'error' : ''}
+                placeholder="Enter venue address"
+              />
+              {errors.venue && <span className="error-message">{errors.venue}</span>}
+            </div>
+          )}
+
+          {(formData.mode === 'online' || formData.mode === 'hybrid') && (
+            <div className="form-group">
+              <label htmlFor="platform">Online Platform *</label>
+              <input
+                type="text"
+                id="platform"
+                name="platform"
+                value={formData.platform}
+                onChange={handleInputChange}
+                className={errors.platform ? 'error' : ''}
+                placeholder="e.g., Zoom, Google Meet, Microsoft Teams"
+              />
+              {errors.platform && <span className="error-message">{errors.platform}</span>}
+            </div>
+          )}
+
+          <div className="form-group">
+            <label htmlFor="resources">Resources & Requirements</label>
+            <textarea
+              id="resources"
+              name="resources"
+              value={formData.resources}
+              onChange={handleInputChange}
+              placeholder="List any resources or requirements for participants"
+              rows="3"
+            />
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="contact">Contact Information</label>
+            <input
+              type="text"
+              id="contact"
+              name="contact"
+              value={formData.contact}
+              onChange={handleInputChange}
+              placeholder="Contact email or phone"
+            />
+          </div>
+        </section>
+
+        <div className="form-actions">
+          <button 
+            type="button" 
+            className="btn-secondary"
+            onClick={() => window.history.back()}
+          >
+            Cancel
+          </button>
+          <button 
+            type="submit" 
+            className="btn-primary"
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? 'Creating Event...' : 'Create Event'}
+          </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 };
 
-export default Payment;
+export default CreateEvent;
